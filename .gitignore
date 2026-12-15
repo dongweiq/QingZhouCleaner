@@ -1,0 +1,12 @@
+*.exe
+*.pdb
+*.zip
+*.user
+*.log
+*.bundle
+.vs/
+bin/
+obj/
+dist/
+tests/*.png
+tests/fixture-*/
