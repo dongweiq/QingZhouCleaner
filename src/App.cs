@@ -87,7 +87,7 @@ namespace QingZhou
 #else
                 bool owner;
                 using(var mutex=new Mutex(true,@"Local\QingZhouCleaner2.Main",out owner)){
-                    if(!owner){MessageBox.Show("青舟清理 2已在运行，请从任务栏切回已有窗口。","青舟清理 2");return 0;}
+                    if(!owner){MessageBox.Show("青舟清理 2 已在运行，请从任务栏切回已有窗口。","青舟清理 2");return 0;}
                     app.DispatcherUnhandledException+=(s,e)=>{e.Handled=true;MessageBox.Show("操作没有完成。\n"+e.Exception.Message,"青舟清理 2",MessageBoxButton.OK,MessageBoxImage.Warning);};
                     app.Run(new Desk());
                 }

@@ -195,6 +195,8 @@ namespace QingZhou
             if(page==0){
                 Add(right,new Ellipse{Fill=B(Teal),Width=7,Height=7});
                 Add(right,Pad(Txt("实时监测中",13,Dim),8));
+            }else if(page==3||page==4||page==9){
+                Add(right,Link("打开回收站",Shell.Bin,Dim,"\uE8A7"));
             }else if((page<3 || page==5 || page==6) && !busy && results.ContainsKey(page)){
                 Add(right,Btn(page==5?"刷新列表":"重新扫描",StartScan,false,"\uE72C"));
             }

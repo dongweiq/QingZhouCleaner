@@ -46,7 +46,7 @@ namespace QingZhou
             Action<string> post=msg=>Dispatcher.BeginInvoke(new Action(()=>status.Text=msg),DispatcherPriority.Background);
             var thread=new Thread(()=>{
                 T value=default(T);Exception failure=null;
-                try{value=process(token.Token,post);}catch(OperationCanceledException){}catch(Exception ex){failure=ex;}
+                try{value=process(token.Token,post);}catch(OperationCanceledException){token.Cancel();}catch(Exception ex){failure=ex;}
                 Dispatcher.BeginInvoke(new Action(()=>{
                     bar.Content=null;job=null;writing=false;
                     bool cancelled=token.IsCancellationRequested;token.Dispose();

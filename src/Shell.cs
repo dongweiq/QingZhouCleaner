@@ -54,7 +54,8 @@ namespace QingZhou
     }
     internal static partial class Shell
     {
-        [StructLayout(LayoutKind.Sequential,Pack=1)]
+        // On x64 SHQUERYRBINFO has four padding bytes before the two 64-bit counters.
+        [StructLayout(LayoutKind.Sequential)]
         struct BinInfo {public uint cbSize;public long Bytes,Count;}
         [DllImport("shell32.dll",CharSet=CharSet.Unicode)]
         static extern int SHQueryRecycleBin(string root,ref BinInfo info);

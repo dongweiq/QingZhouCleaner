@@ -4,6 +4,8 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Windows;
+using System.Windows.Controls;
+using System.Runtime.InteropServices;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -60,8 +62,129 @@ namespace QingZhou
             foreach(var p in new[]{sample,chat,db,newCache,a})File.Delete(p);
             docs.Delete();msgs.Delete();cache.Delete();sub.Delete();sandbox.Delete();
         }
+        [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+        static extern bool CreateHardLink(string path,string target,IntPtr attrs);
+        static void NewFeatures(){
+            string root=Path.Combine(Scan.Base,"fixture-"+Guid.NewGuid().ToString("N"));
+            var folder=Directory.CreateDirectory(root);
+            var dst=folder.CreateSubdirectory("目标");
+            var sub=folder.CreateSubdirectory("下载");
+            string a=Path.Combine(root,"样例 A.mp4"),b=Path.Combine(sub.FullName,"样例 B.mp4"),c=Path.Combine(root,"样例 C.mp4");
+            string d=Path.Combine(root,"相同开头但不同.mp4"),e=Path.Combine(root,"test.dll");
+            string h=Path.Combine(root,"hardlink1.pdf"), link=Path.Combine(root,"hardlink2.pdf");
+            string destA=Path.Combine(dst.FullName,Path.GetFileName(a)),destB=Path.Combine(dst.FullName,Path.GetFileName(b));
+            var paths=new[]{a,b,c,d,e,h,link,destA,destB};
+            try{
+                byte[] data=new byte[256*1024+9];
+                new Random(11).NextBytes(data);
+                foreach(string path in new[]{a,b,c,e})File.WriteAllBytes(path,data);
+                File.SetLastWriteTimeUtc(a,DateTime.UtcNow.AddDays(-10));
+                data[data.Length-1]^=1;File.WriteAllBytes(d,data);
+                File.WriteAllText(h,"this is a hardlink");
+                bool linked=CreateHardLink(link,h,IntPtr.Zero);
+                var scan=Probe().Duplicates(root,1);
+                Assert(scan.Rows.Count==1 && scan.Bytes==data.Length*2,"size + prefix + full hash, exclude protected extensions");
+                if(linked)Assert(scan.Skipped>=2,"hardlinks excluded");
+                var group=scan.Rows.Single();var survivor=group.Items.Single(x=>x.Keeper==null);
+                Assert(survivor.Path==a && !survivor.Selectable && group.Items.Count==3 && !scan.Files.Any(x=>x.Selected),"earliest copy retained; no implicit selection");
+                var second=group.Items.Single(x=>x.Path==b);
+                second.Selected=true;Copies.Keep(group,second);
+                Assert(!second.Selectable && !second.Selected && survivor.Selectable && Shell.Valid(survivor,false),"switch keeper");
+                Assert(!Shell.Valid(second,false)&&!Shell.Valid(survivor,true),"never delete keeper or permanently delete a copy");
+                using(var handle=Copies.LockKeeper(second)){
+                    bool locked=false;
+                    try{using(var temp=File.OpenWrite(b)){} }catch(IOException){locked=true;}
+                    Assert(locked,"keep file held through operation");
+                }
+                File.WriteAllBytes(b,data);File.SetLastWriteTimeUtc(b,new DateTime(second.Stamp,DateTimeKind.Utc));
+                var kept=Shell.Remove(new List<Entry>{survivor},false,IntPtr.Zero,s=>{});
+                Assert(kept.Skipped==1 && File.Exists(a),"skip when keeper content changed at same timestamp");
+                Copies.Keep(group,survivor);
+                Assert(!Shell.Valid(second,false),"recheck selected full contents");
+                var top=Probe().Disk(root,0);
+                Assert(top.Rows.Single(x=>x.Path==a).Selectable && !top.Rows.Single(x=>x.Path==e).Selectable,"disk file actions and component protection");
+                var q=Probe().Disk(root,1);
+                var pick=q.Rows.Where(x=>new[]{a,b,c,e}.Contains(x.Path)).ToList();
+                File.WriteAllText(destB,"do not overwrite");File.AppendAllText(c,"extra");
+                var move=Shell.Move(pick,dst.FullName,s=>{});
+                Assert(move.Done==1 && move.Skipped==3 && File.Exists(destA) && !File.Exists(a) && File.Exists(c) && File.Exists(e),"move only valid chosen files");
+                Assert(File.ReadAllText(destB)=="do not overwrite" && File.Exists(b),"destination conflicts skipped");
+                Assert(!Shell.Destination(Scan.Win) && !Shell.Destination(Scan.Local),"reject system destinations");
+                var changed=Shell.Remove(pick.Where(x=>x.Path==c||x.Path==e).ToList(),false,IntPtr.Zero,s=>{});
+                Assert(changed.Done==0 && changed.Skipped==2 && File.Exists(c) && File.Exists(e),"refuse changed or protected batch");
+                var stop=new CancellationTokenSource();stop.Cancel();bool canceled=false;
+                try{new Scan(stop.Token,s=>{},7).Duplicates(root,1);}catch(OperationCanceledException){canceled=true;}
+                Assert(canceled,"duplicate scan cancellation");
+            }finally{
+                foreach(var ownFile in paths)if(File.Exists(ownFile))File.Delete(ownFile);
+                sub.Delete();dst.Delete();folder.Delete();
+            }
+        }
+        static IEnumerable<T> Find<T>(DependencyObject parent) where T:DependencyObject{
+            for(int i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++){
+                var child=VisualTreeHelper.GetChild(parent,i);
+                if(child is T)yield return (T)child;
+                foreach(var c in Find<T>(child))yield return c;
+            }
+        }
+        static Button FindButton(DependencyObject scope,string label){
+            return Find<Button>(scope).First(b=>Find<TextBlock>(b).Any(t=>t.Text==label));
+        }
+        static void Examples(Desk w){
+            var root=@"C:\示例资料";
+            w.largeRoot=root;
+            var sample=new Result{Target=root,Count=1638,Time=new DateTime(2026,12,16,10,28,0)};
+            string[] names={"海边旅行 · 原片.mp4","素材备份.zip","会议录像.mp4","照片归档.7z","产品演示.mov","课程资料.pdf"};
+            int[] mb={4096,2600,1800,840,502,172};
+            for(int i=0;i<names.Length;i++)
+                sample.Rows.Add(new Entry{Kind=Kind.Large,Name=names[i],Path=Path.Combine(root,names[i]),Root=root,Size=mb[i]*1048576L});
+            w.results[4]=sample;w.Navigate(4);w.UpdateLayout();
+            var master=Find<CheckBox>(w.body).First();
+            master.IsChecked=true;master.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+            Assert(sample.Rows.All(t=>t.Selected),"multi-select rows");
+            w.UpdateLayout();
+            FindButton(w.tray,"清除选择").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(!sample.Rows.Any(t=>t.Selected),"clear multi-select");
+            sample.Rows[0].Selected=sample.Rows[2].Selected=true;w.refreshList();
+            Snapshot(w,"demo-large");
+            Assert(FindButton(w.tray,"移动到…").IsEnabled && FindButton(w.tray,"移入回收站").IsEnabled && FindButton(w.body,"删除").IsEnabled,"file actions are enabled");
+            var dup=new Result{Target=root,Count=1638,Time=sample.Time};
+            foreach(var item in sample.Rows.Take(3)){
+                var group=new Entry{Kind=Kind.Duplicate,Name=item.Name,Items=new List<Entry>(),Size=item.Size};
+                foreach(string dir in new[]{"归档","下载"}){
+                    group.Items.Add(new Entry{Kind=Kind.Duplicate,Name=item.Name,Path=Path.Combine(root,dir,item.Name),
+                        Size=item.Size,Stamp=new DateTime(2026,10,dir=="归档"?1:3,10,0,0,DateTimeKind.Utc).Ticks});
+                }
+                Copies.Keep(group,group.Items[0]);dup.Rows.Add(group);
+            }
+            w.duplicateRoot=root;w.results[9]=dup;w.Navigate(9);w.UpdateLayout();
+            FindButton(w.body,"选中匹配组的多余副本").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(dup.Files.Count(x=>x.Selected)==3 && !dup.Files.Any(x=>!x.Selectable&&x.Selected),"select extras without selecting keepers");
+            Snapshot(w,"demo-copies");
+            w.Width=960;w.Height=610;w.Navigate(4);Snapshot(w,"compact");
+        }
+        // Explicitly opt in to exercising the current Windows account's Recycle Bin.
+        static void RecycleSamples(){
+            var dir=Directory.CreateDirectory(Path.Combine(Scan.Base,"fixture-"+Guid.NewGuid().ToString("N")));
+            string[] paths=Enumerable.Range(1,3).Select(i=>Path.Combine(dir.FullName,"QingZhou-test-"+i+".txt")).ToArray();
+            try{
+                foreach(string path in paths)File.WriteAllText(path,new string('q',8192));
+                var res=Probe().Duplicates(dir.FullName,1);
+                var keep=res.Files.Single(x=>x.Keeper==null);
+                var copies=res.Files.Where(x=>x.Selectable).ToList();
+                var before=Shell.BinSize();
+                var outcome=Shell.Remove(copies,false,IntPtr.Zero,s=>{});
+                Assert(outcome.Done==2 && outcome.Skipped==0 && File.Exists(keep.Path),"batch recycle two test files and keep one");
+                for(int n=0;n<20 && Shell.BinSize()<before+16384;n++)Thread.Sleep(100);
+                Assert(Shell.BinSize()>=before+16384,"Windows reports the test bytes in the Recycle Bin");
+            }finally{
+                foreach(var path in paths)if(File.Exists(path))File.Delete(path);
+                dir.Delete();
+            }
+        }
         static int Test(Application app,string[] args){
-            Fixture();
+            Fixture();NewFeatures();
+            if(args.Contains("recycle"))RecycleSamples();
             var w=new Desk{ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.Manual,Left=-4000,Top=-4000};
             w.Show();w.UpdateLayout();
             for(int i=0;i<3;i++){Thread.Sleep(180);w.Tick();}
@@ -90,7 +213,7 @@ namespace QingZhou
                 w.results[2]=cache;w.Navigate(2);Snapshot(w,"apps");
                 Assert(cache.Rows.All(x=>x.Items.All(f=>!f.Selected)),"no selection by default");
             }
-            w.Close();return 0;
+            Examples(w);w.Close();return 0;
         }
     }
 }

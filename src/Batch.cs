@@ -16,7 +16,7 @@ namespace QingZhou
             var title=Add(row,Stack());
             var text="已选 "+chosen.Count.ToString("N0")+(apps?" 个软件":" 个文件")+"   ·   "+Size(chosen.Sum(e=>e.Size));
             Add(title,Txt(text,15,Ink,true)).ToolTip=text;
-            string help=canMove?"删除前可核对全部已选文件，含其他页和筛选外的文件。":
+            string help=canMove?"核对清单包含跨页和筛选外的已选文件。":
                 apps?"按顺序打开卸载向导，完成后检查残留。":
                 n==9?"每组保留一份，删除前重新校验内容。":
                 n==6?"请核对个人文件及应用设置。":"可批量选择缓存，个人文件请在明细中勾选。";
