@@ -146,6 +146,7 @@ namespace QingZhou
                             foreach(var f in matches)f.Selected=v;
                             updateTotal();
                         }));
+                        System.Windows.Automation.AutomationProperties.SetName(check,"全选匹配文件");
                         checks.Add(()=>check.IsChecked=matches.All(x=>x.Selected)?true:matches.Any(x=>x.Selected)?(bool?)null:false);
                     }
                     string msg=matches.Count==0?"当前没有可操作的文件":"全选筛选结果中的 "+matches.Count.ToString("N0")+" 个文件"+(matches.Count>limit?"（跨页）":"");

@@ -174,14 +174,14 @@ namespace QingZhou
         {
             return new Entry{Path=f.FullName,Name=f.Name,Size=f.Length,Stamp=f.LastWriteTimeUtc.Ticks,Root=root,Kind=kind};
         }
-        public Result Disk(string root,long minimum)
+        public Result Disk(string root,long minimum,bool personalOnly=false)
         {
             if(!Plain(root))throw new IOException("目录无法读取，或位于链接、云端或非本地固定磁盘。");
             Data.Target=root;
             if(minimum<=0) Walk(new DirectoryInfo(root),null,true);
             else Walk(new DirectoryInfo(root),f=>{
                 if(f.Length>=minimum)Data.Rows.Add(FileRow(f,root));
-            });
+            },false,0,personalOnly);
             Data.Rows.Sort((a,b)=>b.Size.CompareTo(a.Size)); return Data;
         }
         void Group(string name,string tip,Kind kind,string path,Func<FileInfo,bool> filter=null)

@@ -21,7 +21,7 @@ namespace QingZhou
         string diskRoot=Path.GetPathRoot(Scan.Win),largeRoot=Path.GetPathRoot(Scan.Win);
         int threshold=100,duplicateMin=10;
         string duplicateRoot=Directory.Exists(Scan.At(Scan.Home,"Downloads"))?Scan.At(Scan.Home,"Downloads"):Scan.Home;
-        bool combined;
+        bool combined,personalOnly=true;
         readonly Stack<string> back=new Stack<string>();
         static readonly string[] intros={"","清理临时文件、错误报告和浏览器缓存，检查 Windows 更新下载缓存。","分开查看微信、飞书和企业微信的缓存、日志与个人附件。","查看各文件夹和文件的大小，逐层找出占用空间最多的内容。","选定磁盘或文件夹，扫描后可多选文件，批量移动或移入回收站。","在 Windows 中卸载桌面程序，卸载后可继续检查残留文件。","检查在青舟中发起卸载的软件，查找仍保留在电脑上的同名目录。","","","按内容找出重复文件。先比较大小，再校验 SHA-256。每组至少保留一份。"};
         string ChooseDir(string current,bool create=false){
@@ -62,7 +62,7 @@ namespace QingZhou
         void StartScan(){StartScan(page==1 && combined);}
         void StartScan(bool all){
             int n=page;string root=n==3?diskRoot:n==9?duplicateRoot:largeRoot;int limit=n==9?duplicateMin:threshold;
-            int days=Store.Days;
+            int days=Store.Days;bool fast=personalOnly;
             if(n==1)combined=all;
             Work<Result>(n==5?"正在读取已安装软件":n==3?"正在分析磁盘":n==6?"正在检查残留":"正在扫描"+(all?"系统与应用缓存":titles[n]),false,
             (token,report)=>{
@@ -72,7 +72,7 @@ namespace QingZhou
                     case 1:r=scan.Junk(all);break;
                     case 2:r=scan.AppCache();break;
                     case 3:r=scan.Disk(root,0);break;
-                    case 4:r=scan.Disk(root,limit*1048576L);break;
+                    case 4:r=scan.Disk(root,limit*1048576L,fast);break;
                     case 9:r=scan.Duplicates(root,limit*1048576L);break;
                     case 5:r=new Result{Rows=Shell.Installed()};break;
                     default:r=scan.Remains();break;
@@ -161,9 +161,15 @@ namespace QingZhou
             if(!disk){
                 int[] sizes={1,5,10,50,100,200,500,1024,2048,5120,10240};
                 Add(tools,Pad(Select(sizes.Select(v=>"≥ "+Size(v*1048576L)).ToArray(),Array.IndexOf(sizes,dup?duplicateMin:threshold),i=>{if(dup)duplicateMin=sizes[i];else threshold=sizes[i];results.Remove(page);Render();},125),10),2);
-            }else Add(tools,Pad(Link("在此查找大文件",()=>{largeRoot=target;results.Remove(4);Navigate(4);},Blue,"\uE72A"),8),2);
+            }else Add(tools,Pad(Link("在此查找大文件",()=>{largeRoot=target;personalOnly=!Scan.Protected(target.TrimEnd('\\')+"\\");results.Remove(4);Navigate(4);},Blue,"\uE72A"),8),2);
             var run=Add(tools,Btn(disk?"开始分析":dup?"开始查重":"查找大文件",StartScan,true,"\uE721"),4);run.IsEnabled=!busy;
-            var line=Add(box,Pad(GridOf(0,0,-1),0,10));
+            var line=Add(box,Pad(GridOf(0,0,-1,0),0,10));
+            if(page==4){
+                var fast=Add(line,Check(personalOnly,v=>{personalOnly=v;results.Remove(4);Render();}),3);
+                fast.Content=Txt("跳过系统和应用目录",11,Dim);
+                fast.ToolTip="快速查找普通文件。取消勾选后可查看系统和应用目录占用，受保护项目仍不能直接删除。";
+                fast.IsEnabled=!busy;
+            }
             if(disk){
                 var parent=Directory.GetParent(target);
                 if(back.Count>0)Add(line,Link("返回",()=>{diskRoot=back.Pop();results.Remove(3);StartScan();},Blue),0).IsEnabled=!busy;

@@ -82,6 +82,14 @@ namespace QingZhou
                 data[data.Length-1]^=1;File.WriteAllBytes(d,data);
                 File.WriteAllText(h,"this is a hardlink");
                 bool linked=CreateHardLink(link,h,IntPtr.Zero);
+                var fastRoot=folder.CreateSubdirectory("ProgramData");
+                var protectedFile=Path.Combine(fastRoot.FullName,"受保护.mp4");
+                try{
+                    File.WriteAllText(protectedFile,"sample");
+                    var fast=Probe().Disk(root,1,true);var full=Probe().Disk(root,1,false);
+                    Assert(full.Rows.Any(x=>x.Path==protectedFile&&!x.Selectable) && !fast.Rows.Any(x=>x.Path==protectedFile)
+                        && full.Rows.Count(x=>x.Selectable)==fast.Rows.Count(x=>x.Selectable),"fast scan skips protected subtrees only");
+                }finally{File.Delete(protectedFile);fastRoot.Delete();}
                 var scan=Probe().Duplicates(root,1);
                 Assert(scan.Rows.Count==1 && scan.Bytes==data.Length*2,"size + prefix + full hash, exclude protected extensions");
                 if(linked)Assert(scan.Skipped>=2,"hardlinks excluded");
@@ -139,7 +147,7 @@ namespace QingZhou
             for(int i=0;i<names.Length;i++)
                 sample.Rows.Add(new Entry{Kind=Kind.Large,Name=names[i],Path=Path.Combine(root,names[i]),Root=root,Size=mb[i]*1048576L});
             w.results[4]=sample;w.Navigate(4);w.UpdateLayout();
-            var master=Find<CheckBox>(w.body).First();
+            var master=Find<CheckBox>(w.body).Single(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="全选匹配文件");
             master.IsChecked=true;master.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
             Assert(sample.Rows.All(t=>t.Selected),"multi-select rows");
             w.UpdateLayout();
@@ -183,6 +191,15 @@ namespace QingZhou
             }
         }
         static int Test(Application app,string[] args){
+            if(args.Contains("profile")){
+                var timer=System.Diagnostics.Stopwatch.StartNew();
+                var stats=Probe().Disk(Path.GetPathRoot(Scan.Win),100L*1048576,!args.Contains("full"));
+                var available=stats.Rows.Where(e=>e.Selectable).ToList();
+                Console.WriteLine("Scan {0:F2} s / {1} files / {2} skipped / {3} large / {4} selectable ({5}) / {6} peak working set",
+                    timer.Elapsed.TotalSeconds,stats.Count,stats.Skipped,stats.Rows.Count,available.Count,
+                    Size(available.Sum(e=>e.Size)),Size(System.Diagnostics.Process.GetCurrentProcess().PeakWorkingSet64));
+                return 0;
+            }
             Fixture();NewFeatures();
             if(args.Contains("recycle"))RecycleSamples();
             var w=new Desk{ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.Manual,Left=-4000,Top=-4000};
