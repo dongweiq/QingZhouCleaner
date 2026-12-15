@@ -13,7 +13,7 @@ namespace QingZhou
 {
     internal static class Store
     {
-        public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QingZhouCleaner");
+        public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QingZhouCleaner2");
         static string FileAt(string name){return Path.Combine(Dir,name+".txt");}
         public static string[] Read(string name){
             try {return File.ReadAllLines(FileAt(name),Encoding.UTF8);}catch{return new string[0];}
@@ -52,7 +52,7 @@ namespace QingZhou
     internal class Outcome{
         public int Done,Skipped; public long Bytes;
     }
-    internal static class Shell
+    internal static partial class Shell
     {
         [StructLayout(LayoutKind.Sequential,Pack=1)]
         struct BinInfo {public uint cbSize;public long Bytes,Count;}
@@ -211,23 +211,65 @@ namespace QingZhou
             var f=new FileInfo(file.Path);
             if(!f.Exists|| f.Length!=file.Size || f.LastWriteTimeUtc.Ticks!=file.Stamp || !Scan.CanTouch(f)
                || !Scan.Plain(f.DirectoryName) || !Scan.Under(f.FullName,file.Root))return false;
-            if(file.Kind==Kind.Large && !Scan.LargeAllowed(f))return false;
+            if((file.Kind==Kind.Large || file.Kind==Kind.Duplicate) && !Scan.LargeAllowed(f))return false;
+            if(file.Kind==Kind.Duplicate && !Copies.Verify(file))return false;
             return true;
         }
+        static bool FileFailure(Exception e){
+            return e is IOException || e is UnauthorizedAccessException || e is System.Security.SecurityException
+                || e is ArgumentException || e is NotSupportedException;
+        }
+        public static bool Destination(string dir){
+            return !String.IsNullOrWhiteSpace(dir) && Directory.Exists(dir) && Scan.Plain(dir)
+                && !Scan.Protected(Scan.Normal(dir)+"\\");
+        }
+        public static Outcome Move(List<Entry> selected,string dir,Action<string> progress){
+            if(!Destination(dir))throw new IOException("请选择普通本地文件夹，避开系统目录和链接。");
+            var result=new Outcome();int i=0;
+            foreach(var e in selected){
+                progress("移动文件  "+(++i)+" / "+selected.Count+"    "+e.Name);
+                try{
+                    if(e.Kind!=Kind.Large || !Valid(e,false) || !Destination(dir))continue;
+                    var to=Path.Combine(dir,Path.GetFileName(e.Path));
+                    if(File.Exists(to)||Directory.Exists(to))continue;
+                    // File.Move never replaces an existing target, including one created after the check.
+                    File.Move(e.Path,to);
+                    if(!File.Exists(e.Path)&&new FileInfo(to).Length==e.Size){result.Done++;result.Bytes+=e.Size;}
+                }catch(Exception ex){if(!FileFailure(ex))throw;}
+            }
+            result.Skipped=selected.Count-result.Done;
+            return result;
+        }
+
         public static Outcome Remove(List<Entry> selected,bool permanent,IntPtr owner,Action<string> progress){
             var result=new Outcome();
-            var timer=Stopwatch.StartNew(); bool go=true;
+            var timer=Stopwatch.StartNew();
+            bool go=true;
+            var targets=new HashSet<string>(selected.Select(e=>e.Path),StringComparer.OrdinalIgnoreCase);
+            if(selected.Any(e=>e.Keeper!=null && targets.Contains(e.Keeper.Path)))
+                throw new IOException("保留的副本不能加入删除队列。");
             for(int i=0;i<selected.Count&&go;i+=256){
                 var batch=new List<Entry>();
-                foreach(var e in selected.Skip(i).Take(256))try{
-                    if(!Valid(e,permanent))continue;
-                    if(permanent){ File.Delete(e.Path); result.Done++; result.Bytes+=e.Size;}
-                    else batch.Add(e);
-                }catch(IOException){}catch(UnauthorizedAccessException){}catch(System.Security.SecurityException){}
-                if(batch.Count>0){
-                    try{go=Recycle(batch,owner);}catch(COMException){go=false;}
-                    foreach(var e in batch)if(!File.Exists(e.Path)){result.Done++;result.Bytes+=e.Size;}
-                }
+                var locks=new Dictionary<Entry,FileStream>();
+                try{
+                    for(int j=i;j<Math.Min(i+256,selected.Count);j++)try{
+                        var e=selected[j];
+                        if(e.Kind==Kind.Duplicate){
+                            if(permanent || e.Keeper==null)continue;
+                            if(!locks.ContainsKey(e.Keeper)){
+                                progress("重新核对保留文件    "+e.Keeper.Name);
+                                locks[e.Keeper]=Copies.LockKeeper(e.Keeper);
+                            }
+                        }
+                        if(!Valid(e,permanent))continue;
+                        if(permanent){File.Delete(e.Path);result.Done++;result.Bytes+=e.Size;}
+                        else batch.Add(e);
+                    }catch(Exception ex){if(!FileFailure(ex))throw;}
+                    if(batch.Count>0){
+                        try{go=Recycle(batch,owner);}catch(COMException){go=false;}
+                        foreach(var e in batch)if(!File.Exists(e.Path)){result.Done++;result.Bytes+=e.Size;}
+                    }
+                }finally{foreach(var handle in locks.Values)handle.Dispose();}
                 if(timer.ElapsedMilliseconds>120){progress("正在处理   "+Math.Min(i+256,selected.Count).ToString("N0")+" / "+selected.Count.ToString("N0"));timer.Restart();}
             }
             result.Skipped=selected.Count-result.Done;return result;

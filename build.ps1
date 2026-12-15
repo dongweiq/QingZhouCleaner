@@ -4,7 +4,7 @@ $fx=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $src=Join-Path $PSScriptRoot 'src'
 $refs=@('System.dll','System.Core.dll','System.Xml.dll','System.Xaml.dll','System.Drawing.dll','System.Windows.Forms.dll','WPF\WindowsBase.dll','WPF\PresentationCore.dll','WPF\PresentationFramework.dll')
 $references=foreach ($file in $refs) { '/reference:'+(Join-Path $fx $file) }
-$dest=Join-Path $PSScriptRoot (([char]0x9752).ToString()+[char]0x821f+[char]0x6e05+[char]0x7406+'.exe')
+$dest=Join-Path $PSScriptRoot (([char]0x9752).ToString()+[char]0x821f+[char]0x6e05+[char]0x7406+' 2.exe')
 $kind=@('/target:winexe')
 if($TestBuild){
     $kind=@('/target:exe','/define:TESTING')

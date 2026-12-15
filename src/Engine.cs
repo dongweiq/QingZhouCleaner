@@ -9,15 +9,17 @@ using Microsoft.Win32;
 
 namespace QingZhou
 {
-    internal enum Kind { Cache, Personal, Large, Leftover, System, Bin, Folder, File, App }
+    internal enum Kind { Cache, Personal, Large, Leftover, System, Bin, Folder, File, App, Duplicate }
     internal class Entry
     {
         public string Path, Root, Name, Note, Action, Key;
         public Kind Kind;
         public long Size, Stamp;
         public bool Selected,Partial;
+        public Entry Keeper;
+        public string Digest;
         public List<Entry> Items;
-        public bool Selectable { get { return Items != null ? Kind==Kind.Cache && Items.Count>0 : Kind==Kind.Cache || Kind==Kind.Personal || Kind==Kind.Large || Kind==Kind.Leftover; } }
+        public bool Selectable { get { return Items != null ? Kind==Kind.Cache && Items.Count>0 : Kind==Kind.Cache || Kind==Kind.Personal || Kind==Kind.Large || Kind==Kind.Leftover || Kind==Kind.Duplicate && Keeper!=null; } }
     }
     internal class Result
     {
@@ -29,7 +31,7 @@ namespace QingZhou
         public long Bytes { get { return Rows.Sum(e=>e.Size); } }
         public IEnumerable<Entry> Files { get { return Rows.SelectMany(e=>e.Items ?? new List<Entry>{e}); } }
     }
-    internal class Scan
+    internal partial class Scan
     {
         public CancellationToken Token;
         public Action<string> Report;
@@ -115,15 +117,29 @@ namespace QingZhou
                 || p.IndexOf(@"\System Volume Information\",StringComparison.OrdinalIgnoreCase)>=0
                 || p.IndexOf(@"\WindowsApps\",StringComparison.OrdinalIgnoreCase)>=0
                 || p.IndexOf(@"\Program Files\",StringComparison.OrdinalIgnoreCase)>=0
+                || p.IndexOf(@"\Program Files (x86)\",StringComparison.OrdinalIgnoreCase)>=0
+                || p.IndexOf(@"\ProgramData\",StringComparison.OrdinalIgnoreCase)>=0
+                || p.IndexOf(@"\AppData\",StringComparison.OrdinalIgnoreCase)>=0
                 || p.IndexOf(@"\Windows\",StringComparison.OrdinalIgnoreCase)>=0;
         }
         public static bool LargeAllowed(FileInfo f) {
-            return !Protected(f.FullName) && (!Same(f.DirectoryName,Path.GetPathRoot(f.FullName)) || Ext(f.Name,Movies+" "+Media+" "+Archives+" "+Documents))
+            if(Protected(f.FullName))return false;
+            // User downloads commonly include large standalone installers.
+            if(Ext(f.Name,".exe .msi .msix .appx"))
+                return Under(f.FullName,At(Home,"Downloads")) || Under(f.FullName,Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory))
+                    || f.FullName.IndexOf(@"\Downloads\",StringComparison.OrdinalIgnoreCase)>=0;
+            return (!Same(f.DirectoryName,Path.GetPathRoot(f.FullName)) || Ext(f.Name,Movies+" "+Media+" "+Archives+" "+Documents))
                 && !Ext(f.Name,".dll .com .dat .bin .msi .ocx .bat .ps1 .cmd .js .exe .ini .cfg .config .json .bak .mdf .dbf .dbx .vmdk .vdi .pak .lib .so .pdb .sav .manifest .xml .wim .esd .msp .lock .ldb .jar .class .idx .res .appx .msix");
+        }
+        internal static Entry FileRow(FileInfo f,string root) {
+            var reason=!CanTouch(f)?"文件属性或格式受保护":Protected(f.FullName)?"系统或应用目录，请用专清或卸载功能":!LargeAllowed(f)?"程序组件或特殊格式":"";
+            var e=Leaf(f,reason==""?Kind.Large:Kind.File,root);
+            e.Note=reason;
+            return e;
         }
         static bool IgnoreFolder(string s) {return Same(s,"$Recycle.Bin") || Same(s,"System Volume Information");}
         // Enumerate in the worker and aggregate as we go, without retaining a whole disk tree.
-        long Walk(DirectoryInfo dir,Action<FileInfo> visit,bool breakdown=false,int depth=0)
+        long Walk(DirectoryInfo dir,Action<FileInfo> visit,bool breakdown=false,int depth=0,bool userFiles=false)
         {
             Pulse(dir.FullName); long total=0;
             if(depth>256){ Data.Skipped++;return 0;}
@@ -136,15 +152,15 @@ namespace QingZhou
                         var sub=info as DirectoryInfo;
                         long n;
                         if(sub!=null){
-                            if(IgnoreFolder(sub.Name))continue;
-                            n=Walk(sub,visit,false,depth+1);
+                            if(IgnoreFolder(sub.Name) || (userFiles && Protected(sub.FullName+"\\")))continue;
+                            n=Walk(sub,visit,false,depth+1,userFiles);
                         }else{
                             FileInfo f=(FileInfo) info; n=f.Length;Data.Count++;
                             if((Data.Count & 511)==0) Pulse(dir.FullName);
                             if(visit!=null)visit(f);
                         }
                         total+=n;
-                        if(breakdown)Data.Rows.Add(new Entry{Kind=sub==null?Kind.File:Kind.Folder,Path=info.FullName,Name=info.Name,Size=n});
+                        if(breakdown)Data.Rows.Add(sub==null ? FileRow((FileInfo)info,Data.Target) : new Entry{Kind=Kind.Folder,Path=info.FullName,Name=info.Name,Size=n});
                     }
                     catch(OperationCanceledException){throw;}
                     catch(Exception ex){if(!FileError(ex))throw;Data.Skipped++;}
@@ -164,7 +180,7 @@ namespace QingZhou
             Data.Target=root;
             if(minimum<=0) Walk(new DirectoryInfo(root),null,true);
             else Walk(new DirectoryInfo(root),f=>{
-                if(f.Length>=minimum)Data.Rows.Add(Leaf(f, CanTouch(f)&&LargeAllowed(f) ? Kind.Large : Kind.File,root));
+                if(f.Length>=minimum)Data.Rows.Add(FileRow(f,root));
             });
             Data.Rows.Sort((a,b)=>b.Size.CompareTo(a.Size)); return Data;
         }
@@ -208,8 +224,10 @@ namespace QingZhou
             Group("图形着色器缓存","DirectX 会按需重建",Kind.Cache,At(Local,"D3DSCache"));
             foreach(string dir in new[]{Local,Common})foreach(string sub in new[]{"ReportArchive","ReportQueue","Temp"})
                 Group("Windows 错误报告","系统的诊断记录",Kind.Cache,At(dir,@"Microsoft\Windows\WER\"+sub));
-            foreach(string browser in new[]{@"Microsoft\Edge",@"Google\Chrome"}){
-                string label=browser.Contains("Edge")?"Microsoft Edge":"Google Chrome";
+            foreach(var profile in Children(At(Local,@"Mozilla\Firefox\Profiles")))
+                Group("Firefox 缓存","网页缓存，不含历史、书签和登录信息",Kind.Cache,At(profile,"cache2"));
+            foreach(string browser in new[]{@"Microsoft\Edge",@"Google\Chrome",@"BraveSoftware\Brave-Browser"}){
+                string label=browser.Contains("Edge")?"Microsoft Edge":browser.Contains("Brave")?"Brave":"Google Chrome";
                 foreach(var profile in Children(At(Local,browser+@"\User Data")).Where(p=>Path.GetFileName(p)=="Default" || Path.GetFileName(p).StartsWith("Profile ")))
                     foreach(string sub in new[]{"Cache","Code Cache","GPUCache"})
                         Group(label+" 缓存","不含登录信息、书签和浏览历史",Kind.Cache,At(profile,sub));

@@ -5,10 +5,10 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Reflection;
-[assembly:AssemblyTitle("青舟清理")]
-[assembly:AssemblyProduct("青舟清理")]
+[assembly:AssemblyTitle("青舟清理 2")]
+[assembly:AssemblyProduct("青舟清理 2")]
 [assembly:AssemblyDescription("Windows 空间分析和文件清理工具")]
-[assembly:AssemblyVersion("1.0.0.0")]
+[assembly:AssemblyVersion("2.0.0.0")]
 namespace QingZhou
 {
     internal partial class Desk
@@ -44,7 +44,7 @@ namespace QingZhou
             }
             Add(root,Note("所有扫描均在本机进行。普通缓存可永久清理，个人文件与疑似残留请求移入回收站。程序不会自动清空回收站，也不会强制关闭其他程序。"));
             var about=Add(root,Pad(GridOf(-1,0),0,3));
-            Add(about,Txt("青舟清理    1.0.0    ·    Windows x64",13,Muted));
+            Add(about,Txt("青舟清理 2    2.0.0    ·    Windows x64",13,Muted));
             Add(about,Link("打开回收站",Shell.Bin,Blue,"\uE8A7"),1);
         }
         void History(StackPanel root){
@@ -52,7 +52,7 @@ namespace QingZhou
             var head=Add(root,Pad(GridOf(-1,0),0,0,0,15));
             Add(head,Wrap("本机仅保留最近 200 条操作摘要，卸载跟踪单独保存。",13));
             if(records.Length>0) Add(head,Link("清空记录",()=>{
-                if(MessageBox.Show(this,"清空操作记录？此操作不会删除其他数据。","青舟清理",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes){
+                if(MessageBox.Show(this,"清空操作记录？此操作不会删除其他数据。","青舟清理 2",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes){
                     Store.Save("history",new string[0]);Render();
                 }
             }),1).IsEnabled=!busy;
@@ -86,9 +86,9 @@ namespace QingZhou
                 return Test(app,args);
 #else
                 bool owner;
-                using(var mutex=new Mutex(true,@"Local\QingZhouCleaner.Main",out owner)){
-                    if(!owner){MessageBox.Show("青舟清理已在运行，请从任务栏切回已有窗口。","青舟清理");return 0;}
-                    app.DispatcherUnhandledException+=(s,e)=>{e.Handled=true;MessageBox.Show("操作没有完成。\n"+e.Exception.Message,"青舟清理",MessageBoxButton.OK,MessageBoxImage.Warning);};
+                using(var mutex=new Mutex(true,@"Local\QingZhouCleaner2.Main",out owner)){
+                    if(!owner){MessageBox.Show("青舟清理 2已在运行，请从任务栏切回已有窗口。","青舟清理 2");return 0;}
+                    app.DispatcherUnhandledException+=(s,e)=>{e.Handled=true;MessageBox.Show("操作没有完成。\n"+e.Exception.Message,"青舟清理 2",MessageBoxButton.OK,MessageBoxImage.Warning);};
                     app.Run(new Desk());
                 }
                 return 0;
@@ -97,7 +97,7 @@ namespace QingZhou
 #if TESTING
                 Console.Error.WriteLine(ex.ToString());
 #else
-                MessageBox.Show("程序无法启动。\n"+ex.Message,"青舟清理");
+                MessageBox.Show("程序无法启动。\n"+ex.Message,"青舟清理 2");
 #endif
                 return 1;
             }
