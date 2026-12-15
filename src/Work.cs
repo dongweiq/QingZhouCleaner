@@ -19,12 +19,13 @@ namespace QingZhou
     {
         ContentControl tray=new ContentControl();
         string diskRoot=Path.GetPathRoot(Scan.Win),largeRoot=Path.GetPathRoot(Scan.Win);
-        int threshold=200;
+        int threshold=100,duplicateMin=10;
+        string duplicateRoot=Directory.Exists(Scan.At(Scan.Home,"Downloads"))?Scan.At(Scan.Home,"Downloads"):Scan.Home;
         bool combined;
         readonly Stack<string> back=new Stack<string>();
-        static readonly string[] intros={"","清理临时文件、错误报告和浏览器缓存，检查 Windows 更新下载缓存。","分开查看微信、飞书和企业微信的缓存、日志与个人附件。","查看各文件夹和文件的大小，逐层找出占用空间最多的内容。","按文件大小和类型筛选。系统目录和程序组件仅供查看。","在 Windows 中卸载桌面程序，卸载后可继续检查残留文件。","检查在青舟中发起卸载的软件，查找仍保留在电脑上的同名目录。"};
-        string ChooseDir(string current){
-            using(var chooser=new FolderDialog{Description="选择本地磁盘中的文件夹",ShowNewFolderButton=false,SelectedPath=current}){
+        static readonly string[] intros={"","清理临时文件、错误报告和浏览器缓存，检查 Windows 更新下载缓存。","分开查看微信、飞书和企业微信的缓存、日志与个人附件。","查看各文件夹和文件的大小，逐层找出占用空间最多的内容。","选定磁盘或文件夹，扫描后可多选文件，批量移动或移入回收站。","在 Windows 中卸载桌面程序，卸载后可继续检查残留文件。","检查在青舟中发起卸载的软件，查找仍保留在电脑上的同名目录。","","","按内容找出重复文件。先比较大小，再校验 SHA-256。每组至少保留一份。"};
+        string ChooseDir(string current,bool create=false){
+            using(var chooser=new FolderDialog{Description="选择本地磁盘中的文件夹",ShowNewFolderButton=create,SelectedPath=current}){
                 if(chooser.ShowDialog()!=System.Windows.Forms.DialogResult.OK)return null;
                 if(!Scan.Plain(chooser.SelectedPath))throw new IOException("请选择本地固定磁盘上的普通文件夹。");
                 return chooser.SelectedPath;
@@ -36,9 +37,9 @@ namespace QingZhou
             var panel=GridOf(-1,0);var left=Add(panel,Stack());
             var head=Add(left,Txt(title,14,Blue,true));
             var status=Add(left,Pad(Txt("正在准备…",12,Dim),0,5));
-            var progress=Add(left,new ProgressBar{IsIndeterminate=true,Height=4,Foreground=B(Blue),Background=B("#DBE9FE"),BorderThickness=new Thickness(0),Margin=new Thickness(0,11,8,0)});
+            Add(left,new ProgressBar{IsIndeterminate=true,Height=4,Foreground=B(Blue),Background=B("#DBE9FE"),BorderThickness=new Thickness(0),Margin=new Thickness(0,11,8,0)});
             if(!modify){
-                var cancel=Add(panel,Pad(Btn("取消扫描",()=>{token.Cancel();head.Text="正在取消…";}),12),1);
+                Add(panel,Pad(Btn("取消扫描",()=>{token.Cancel();head.Text="正在取消…";}),12),1);
             }
             bar.Content=Pad(Card(panel,16,Pale,12,null),0,0,0,15);
             Render();
@@ -55,11 +56,12 @@ namespace QingZhou
                     if(page==5 && jobPage!=5 && !busy && !results.ContainsKey(5)) StartScan();
                 }));
             });
+            if(!modify)thread.Priority=ThreadPriority.BelowNormal;
             thread.IsBackground=!modify;thread.SetApartmentState(ApartmentState.STA);thread.Start();
         }
         void StartScan(){StartScan(page==1 && combined);}
         void StartScan(bool all){
-            int n=page;string root=n==3?diskRoot:largeRoot;int limit=threshold;
+            int n=page;string root=n==3?diskRoot:n==9?duplicateRoot:largeRoot;int limit=n==9?duplicateMin:threshold;
             int days=Store.Days;
             if(n==1)combined=all;
             Work<Result>(n==5?"正在读取已安装软件":n==3?"正在分析磁盘":n==6?"正在检查残留":"正在扫描"+(all?"系统与应用缓存":titles[n]),false,
@@ -71,6 +73,7 @@ namespace QingZhou
                     case 2:r=scan.AppCache();break;
                     case 3:r=scan.Disk(root,0);break;
                     case 4:r=scan.Disk(root,limit*1048576L);break;
+                    case 9:r=scan.Duplicates(root,limit*1048576L);break;
                     case 5:r=new Result{Rows=Shell.Installed()};break;
                     default:r=scan.Remains();break;
                 }
@@ -120,7 +123,7 @@ namespace QingZhou
             c.SelectionChanged+=(s,e)=>{if(c.SelectedIndex>=0)Try(()=>onChange(c.SelectedIndex));};return c;
         }
         void SetTarget(string root){
-            if(page==3){diskRoot=root;back.Clear();}else largeRoot=root;
+            if(page==3){diskRoot=root;back.Clear();}else if(page==9)duplicateRoot=root;else largeRoot=root;
             results.Remove(page);Render();
         }
         void ManualRemain(){
@@ -143,8 +146,8 @@ namespace QingZhou
             if(win.ShowDialog()==true){results.Remove(6);StartScan();}
         }
         void Options(StackPanel root){
-            bool disk=page==3;
-            string target=disk?diskRoot:largeRoot;
+            bool disk=page==3,dup=page==9;
+            string target=disk?diskRoot:dup?duplicateRoot:largeRoot;
             var box=Stack();Add(root,Pad(Card(box,17),0,0,0,14));
             var tools=Add(box,GridOf(0,0,0,-1,0));
             tools.IsEnabled=!busy;
@@ -156,10 +159,10 @@ namespace QingZhou
             },128));
             Add(tools,Pad(Btn("选择文件夹",()=>{var dir=ChooseDir(target);if(dir!=null)SetTarget(dir);},false,"\uE8B7"),10),1);
             if(!disk){
-                int[] sizes={10,50,100,200,500,1024,2048,5120,10240};
-                Add(tools,Pad(Select(sizes.Select(v=>"≥ "+Size(v*1048576L)).ToArray(),Array.IndexOf(sizes,threshold),i=>{threshold=sizes[i];results.Remove(4);Render();},125),10),2);
+                int[] sizes={1,5,10,50,100,200,500,1024,2048,5120,10240};
+                Add(tools,Pad(Select(sizes.Select(v=>"≥ "+Size(v*1048576L)).ToArray(),Array.IndexOf(sizes,dup?duplicateMin:threshold),i=>{if(dup)duplicateMin=sizes[i];else threshold=sizes[i];results.Remove(page);Render();},125),10),2);
             }else Add(tools,Pad(Link("在此查找大文件",()=>{largeRoot=target;results.Remove(4);Navigate(4);},Blue,"\uE72A"),8),2);
-            var run=Add(tools,Btn(disk?"开始分析":"查找大文件",StartScan,true,"\uE721"),4);run.IsEnabled=!busy;
+            var run=Add(tools,Btn(disk?"开始分析":dup?"开始查重":"查找大文件",StartScan,true,"\uE721"),4);run.IsEnabled=!busy;
             var line=Add(box,Pad(GridOf(0,0,-1),0,10));
             if(disk){
                 var parent=Directory.GetParent(target);
@@ -169,7 +172,7 @@ namespace QingZhou
             var label=Add(line,Txt(target,13,Dim),2);label.ToolTip=target;
         }
         void ToolsPage(StackPanel root){
-            if(page==3||page==4)Options(root);
+            if(page==3||page==4||page==9)Options(root);
             if(busy&&jobPage==page){
                 Add(root,Note(writing?"请等待文件处理完成，期间不要关闭软件。":"扫描在后台进行，可切换页面。取消不会修改文件。"));return;
             }
@@ -180,6 +183,12 @@ namespace QingZhou
             }
             Result r;
             if(!results.TryGetValue(page,out r)){
+                if(page==9){
+                    Add(root,Note("从下载、照片或视频目录开始。机械硬盘上建议分目录扫描，完整比对大文件需要一些时间。"));
+                    Info(root,icons[9],"内容相同才归为一组","先按大小和文件开头筛选候选，再做完整 SHA-256 校验。跳过系统目录和硬链接。");
+                    Info(root,"\uE73E","每组保留一份","默认保留修改时间最早的文件，可改选。核对后将多余副本移入回收站。");
+                    return;
+                }
                 if(page==3||page==4){
                     Empty(root,page==3?"选择磁盘或文件夹进行分析":"按大小查找文件",intros[page]);return;
                 }
@@ -193,7 +202,7 @@ namespace QingZhou
                 if(page==1){
                     Add(root,Note("只列出超过 "+Store.Days+" 天的普通缓存。更新下载目录和回收站单独统计，交由 Windows 管理。"));
                     Info(root,"\uE950","系统临时文件","Windows 临时目录、错误报告、崩溃转储、DirectX 缓存");
-                    Info(root,"\uE774","浏览器缓存","Microsoft Edge 与 Google Chrome 的页面、代码和图形缓存");
+                    Info(root,"\uE774","浏览器缓存","Edge、Chrome、Firefox 和 Brave 的常用缓存");
                     Info(root,"\uE72C","Windows 更新","检查更新下载目录和传递优化缓存的占用");
                 }
                 if(page==2){
@@ -215,7 +224,7 @@ namespace QingZhou
                 Add(tip,Link("Windows 已安装的应用",Shell.Settings,Blue,"\uE8A7"),1);
             }else{
                 var summary=Add(root,Pad(GridOf(-1,0),0,0,0,12));
-                string desc=page==3?"目录内容合计":page==4?"发现 "+r.Rows.Count.ToString("N0")+" 个大文件":page==6?"疑似残留":page==2?"缓存与附件":combined?"系统与应用缓存":"可选缓存";
+                string desc=page==3?"目录内容合计":page==9?r.Rows.Count+" 组重复文件，可减少":page==4?r.Rows.Count.ToString("N0")+" 个大文件":page==6?"疑似残留":page==2?"缓存与附件":combined?"系统与应用缓存":"可选缓存";
                 long count=page==1?r.Rows.Where(e=>e.Kind==Kind.Cache).Sum(e=>e.Size):r.Bytes;
                 var labels=Add(summary,Stack(true));
                 Add(labels,Txt(desc,14,Dim));Add(labels,Pad(Txt(Size(count),20,Ink,true),9));
@@ -230,6 +239,7 @@ namespace QingZhou
             if(r.Rows.Count==0){
                 Empty(root,page==6?"未发现可核对的残留":"没有符合条件的项目",page==6?"仅检查在本工具中发起过卸载或手动添加的软件。":page==2?"可在清理设置中补充自定义数据目录。":"可以调整扫描范围，或稍后重新扫描。");return;
             }
+            if(page==9){DuplicateRows(root,r);return;}
             if(page==3)Distribution(root,r);
             BuildRows(root,r);
         }

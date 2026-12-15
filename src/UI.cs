@@ -110,8 +110,8 @@ namespace QingZhou
         static void Try(Action a){
             try{a();}catch(Exception ex){MessageBox.Show("操作未完成。\n"+ex.Message,"青舟清理",MessageBoxButton.OK,MessageBoxImage.Warning);}
         }
-        static readonly string[] titles={"电脑概览","垃圾清理","应用专清","磁盘分析","大文件管理","软件卸载","卸载残留","操作记录","清理设置"};
-        static readonly string[] icons={"\uE80F","\uEA99","\uECA5","\uEDA2","\uE8B7","\uE71D","\uE74D","\uE81C","\uE713"};
+        static readonly string[] titles={"电脑概览","垃圾清理","应用专清","磁盘分析","大文件管理","软件卸载","卸载残留","操作记录","清理设置","重复文件"};
+        static readonly string[] icons={"\uE80F","\uEA99","\uECA5","\uEDA2","\uE8B7","\uE71D","\uE74D","\uE81C","\uE713","\uE8C8"};
         int page;
         StackPanel nav;
         Grid work;
@@ -127,7 +127,7 @@ namespace QingZhou
         bool busy {get{return job!=null;}}
         readonly Dictionary<int,Result> results=new Dictionary<int,Result>();
         public Desk(){
-            Title="青舟清理";Icon=logo;Background=B(Bg);FontFamily=new FontFamily("Microsoft YaHei UI, Microsoft YaHei");FontSize=14;
+            Title="青舟清理 2";Icon=logo;Background=B(Bg);FontFamily=new FontFamily("Microsoft YaHei UI, Microsoft YaHei");FontSize=14;
             Language=System.Windows.Markup.XmlLanguage.GetLanguage("zh-CN");
             TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);UseLayoutRounding=true;
             WindowStartupLocation=WindowStartupLocation.CenterScreen;
@@ -137,11 +137,12 @@ namespace QingZhou
             var frame=new Border{BorderBrush=B("#CDD8E9"),BorderThickness=new Thickness(1)};Content=frame;
             var grid=GridOf(202,-1);frame.Child=grid;
             StateChanged+=(s,e)=>frame.Padding=new Thickness(WindowState==WindowState.Maximized?7:0);
-            var side=GridOf(-1);Heights(side,90,-1,0);
+            var side=GridOf(-1);Heights(side,76,-1,0);
             Add(grid,new Border{Background=B(White),Child=side,BorderBrush=B(Line),BorderThickness=new Thickness(0,0,1,0)});
             var brand=Add(side,Pad(Stack(true),24,1));
             Add(brand,new Image{Source=logo,Width=37,Height=37});
-            Add(brand,Pad(Txt("青舟清理",21,Ink,true),11));
+            Add(brand,Pad(Txt("青舟清理",19,Ink,true),9));
+            Add(brand,Pad(Card(Txt("2",12,Blue,true),5,Pale,6,null),6));
             nav=Stack();nav.VerticalAlignment=VerticalAlignment.Top;
             var sc=Add(side,Scroll(nav),0,1);WindowChrome.SetIsHitTestVisibleInChrome(sc,true);
             var bottom=Add(side,Pad(Stack(),15,8,15,18),0,2);
@@ -155,9 +156,9 @@ namespace QingZhou
             sys("\uE921","最小化",()=>WindowState=WindowState.Minimized);
             sys("\uE922","最大化 / 还原",()=>WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized);
             sys("\uE8BB","关闭",Close);
-            Add(work,Pad(caption,30,0,30,20),0,1);Add(work,Pad(bar,30,0,30),0,2);
+            Add(work,Pad(caption,26,0,26,14),0,1);Add(work,Pad(bar,30,0,30),0,2);
             body=Add(work,Scroll(null),0,3);
-            Add(work,Pad(tray,30,0,30,16),0,4);
+            Add(work,Pad(tray,26,0,26,12),0,4);
             stats.Sample();timer.Tick+=(s,e)=>Tick();timer.Start();
             Closing+=(s,e)=>{if(writing){e.Cancel=true;MessageBox.Show(this,"请等本次文件操作结束后再退出。","青舟清理");}else if(job!=null)job.Cancel();};
             Closed+=(s,e)=>timer.Stop();
@@ -171,15 +172,15 @@ namespace QingZhou
         }
         void Navigation(){
             nav.Children.Clear();var tail=Stack();foot.Content=tail;
-            for(int i=0;i<titles.Length;i++){
-                if(i==1 || i==3 || i==5) Add(nav,Pad(Txt(i==1?"清理工具":i==3?"空间管理":"软件管理",12,Muted,true),29,20,0,7));
+            foreach(int i in new[]{0,1,2,3,4,9,5,6,7,8}){
+                if(i==1 || i==3 || i==5) Add(nav,Pad(Txt(i==1?"清理工具":i==3?"空间管理":"软件管理",12,Muted,true),29,13,0,5));
                 int n=i;bool current=i==page;
                 var row=Stack(true);var fg=current?Blue:"#455975";
                 var glyph=Add(row,Glyph(icons[i],18,fg));glyph.Width=24;
                 Add(row,Pad(Txt(titles[i],14.5,fg,current),12));
-                var button=Add(i<7?nav:tail,ButtonOf(row,()=>Navigate(n),current?Pale:"Transparent",43,12));
+                var button=Add(i==7||i==8?tail:nav,ButtonOf(row,()=>Navigate(n),current?Pale:"Transparent",39,12));
                 button.HorizontalContentAlignment=HorizontalAlignment.Left;
-                Pad(button,i<7?15:0,1,i<7?15:0,1);
+                Pad(button,i==7||i==8?0:15,1,i==7||i==8?0:15,1);
             }
         }
         void Navigate(int index){
@@ -194,11 +195,11 @@ namespace QingZhou
             if(page==0){
                 Add(right,new Ellipse{Fill=B(Teal),Width=7,Height=7});
                 Add(right,Pad(Txt("实时监测中",13,Dim),8));
-            }else if(page<7 && !busy && results.ContainsKey(page)){
+            }else if((page<3 || page==5 || page==6) && !busy && results.ContainsKey(page)){
                 Add(right,Btn(page==5?"刷新列表":"重新扫描",StartScan,false,"\uE72C"));
             }
             var content=Stack();content.VerticalAlignment=VerticalAlignment.Top;
-            body.Content=Pad(content,30,0,30,8);body.ScrollToTop();
+            body.Content=Pad(content,26,0,26,8);body.ScrollToTop();
             if(page==0)Dashboard(content);
             else if(page==7)History(content);
             else if(page==8)Settings(content);
@@ -211,10 +212,13 @@ namespace QingZhou
             var art=Add(hero,new Image{Source=sea,Stretch=Stretch.Fill,HorizontalAlignment=HorizontalAlignment.Right,Width=555});
             hero.SizeChanged+=(s,e)=>{hero.Clip=new RectangleGeometry(new Rect(hero.RenderSize),16,16);art.Width=Math.Min(580,hero.ActualWidth*0.67);};
             var h=Add(hero,Pad(Stack(),30,0));
-            Add(h,Txt("让电脑轻装上阵",26,"#17396F",true));
-            Add(h,Pad(Txt("扫描系统垃圾、更新缓存和常用应用缓存",14,"#46638E"),0,8,0,22));
-            var launch=Add(h,Btn(busy?"查看进度":"一键扫描",()=>{if(busy) Navigate(jobPage);else{Navigate(1);StartScan(true);}},true,"\uE721",41));
+            Add(h,Txt("腾出更多磁盘空间",26,"#17396F",true));
+            Add(h,Pad(Txt("查找占空间的大文件，批量转移或删除",14,"#46638E"),0,8,0,22));
+            var shortcuts=Add(h,Stack(true));
+            var launch=Add(shortcuts,Btn(busy?"查看进度":"查找大文件",()=>{if(busy) Navigate(jobPage);else{Navigate(4);if(!results.ContainsKey(4))StartScan();}},true,"\uE721",41));
             launch.Width=139;launch.HorizontalAlignment=HorizontalAlignment.Left;
+            Add(shortcuts,Pad(Btn("扫描垃圾",()=>{Navigate(1);StartScan(true);},false,"\uEA99",41),10)).IsEnabled=!busy;
+            Add(shortcuts,Pad(Link("重复文件",()=>Navigate(9),Blue,"\uE72A"),7));
             var metrics=Add(root,Pad(GridOf(-1,16,-1,16,-1),0,15,0,15));
             TextBlock cpu,mem,disk,cs,ms,ds;
             var cp=Metric(metrics,0,"\uE950","CPU 使用率",Blue,Pale,out cpu,out cs);

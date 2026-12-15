@@ -33,6 +33,7 @@ namespace QingZhou
                 case 3:return Scan.Ext(x.Name,Scan.Archives);
                 case 4:return Scan.Ext(x.Name,Scan.Documents);
                 case 5:return x.Selectable;
+                case 6:return !x.Selectable;
                 default:return true;
             }
         }
@@ -112,28 +113,23 @@ namespace QingZhou
             const int limit=40;
             int n=page;
             bool flexible=n==3||n==4||n==5;
+            if(n==4 && data.Rows.Any(x=>x.Selectable))filter=5;
             TextBox input=null;
             if(flexible){
                 var tools=Add(root,Pad(GridOf(-1,0,0),0,0,0,14));
                 input=Search(tools,n==5?"搜索软件名称、版本或发布者":"按名称或路径筛选");
                 input.TextChanged+=(s,e)=>{start=0;refreshList();};
-                if(n==4)Add(tools,Pad(Select(new[]{"全部类型","视频","图片与音频","压缩包与镜像","文档","可移入回收站"},0,i=>{filter=i;start=0;refreshList();},150),10),1);
+                if(n==4)Add(tools,Pad(Select(new[]{"全部类型","视频","图片与音频","压缩包与镜像","文档","可处理文件","受保护文件"},filter,i=>{filter=i;start=0;refreshList();},150),10),1);
                 Add(tools,Pad(Select(new[]{"大小降序","大小升序","名称排序"},0,i=>{sort=i;start=0;refreshList();},124),10),2);
             }
-            var table=Add(root,Stack());var all=data.Files.Where(x=>x.Items==null&&x.Selectable).ToList();
+            var table=Add(root,Stack());
+            var all=(n==5?data.Rows:data.Files.Where(x=>x.Selectable)).ToList();
             var checks=new List<Action>();
+            bool filePage=n==3||n==4;
             Action updateTotal=()=>{
                 foreach(var a in checks)a();
-                if(n==3||n==5)return;
-                var chosen=all.Where(e=>e.Selected).ToList();
-                var summary=GridOf(-1,0,0);
-                var title=Add(summary,Stack());
-                Add(title,Txt("已选 "+chosen.Count.ToString("N0")+" 个文件   ·   "+Size(chosen.Sum(e=>e.Size)),15,Ink,true));
-                Add(title,Pad(Txt(n==4?"受保护文件仅供查看。移入回收站后仍占空间。":n==6?"请核对个人文件及应用设置。":"缓存可以批量勾选，个人文件需在明细中逐项选择。",12,Dim),0,4));
-                var clear=Add(summary,Link("清除选择",()=>{foreach(var f in all)f.Selected=false;refreshList();}),1);clear.IsEnabled=chosen.Count>0;
-                var clean=Add(summary,Pad(Btn("核对并清理",()=>Review(chosen),true,"\uE74D",39),10),2);
-                clean.IsEnabled=chosen.Count>0 && !busy;
-                tray.Content=Pad(Card(summary,16),0,8);
+                if(n==3&&all.Count==0)return;
+                SelectionBar(all,n);
             };
             refreshList=()=>{
                 table.Children.Clear();checks.Clear();
@@ -141,6 +137,23 @@ namespace QingZhou
                 if(sort==1)rows=rows.OrderBy(x=>x.Size);
                 if(sort==2)rows=rows.OrderBy(x=>x.Name);
                 var filtered=rows.ToList();
+                if(filePage && filtered.Count>0){
+                    var banner=Add(table,Pad(GridOf(0,-1,0),2,0,2,7));
+                    var matches=filtered.Where(x=>x.Selectable).ToList();
+                    if(matches.Count>0){
+                        bool full=matches.All(x=>x.Selected);
+                        var check=Add(banner,Check(full?true:matches.Any(x=>x.Selected)?(bool?)null:false,v=>{
+                            foreach(var f in matches)f.Selected=v;
+                            updateTotal();
+                        }));
+                        checks.Add(()=>check.IsChecked=matches.All(x=>x.Selected)?true:matches.Any(x=>x.Selected)?(bool?)null:false);
+                    }
+                    string msg=matches.Count==0?"当前没有可操作的文件":"全选筛选结果中的 "+matches.Count.ToString("N0")+" 个文件"+(matches.Count>limit?"（跨页）":"");
+                    Add(banner,Pad(Txt(msg,13,Ink,true),8),1);
+                    int locked=data.Rows.Count(x=>x.Kind==Kind.File);
+                    if(n==4 && locked>0)Add(banner,Txt(locked+" 个受保护  ·  类型筛选中可查看",12,Dim),2);
+                    else Add(banner,Txt("文件夹请点「进入」后选择文件",12,Dim),2).Visibility=n==3?Visibility.Visible:Visibility.Collapsed;
+                }
                 if(filtered.Count==0)Add(table,Note("没有匹配项。请调整筛选条件。"));
                 else{
                     var block=Stack();var container=Add(table,Card(block,0));container.Padding=new Thickness(16,0,16,0);
@@ -155,18 +168,19 @@ namespace QingZhou
                     foreach(var item in filtered.Skip(start).Take(limit)){
                         var x=item;
                         if(index++>0)Add(block,Rule());
-                        var line=Add(block,Pad(GridOf(flexible&&n!=4?0.01:31,46,-1,n==3?156:0,106,98),0,12,0,12));
-                        if(x.Selectable){
+                        var line=Add(block,Pad(GridOf(31,44,-1,n==3?131:0,96,filePage?120:98),0,12,0,12));
+                        if(x.Selectable || n==5){
                             var check=Add(line,Check(Checked(x),v=>{SetSelection(x,v);updateTotal();}));
                             check.ToolTip=x.Name;
                             checks.Add(()=>check.IsChecked=Checked(x));
                         }
+                        if(filePage && x.Kind==Kind.File)Add(line,Glyph("\uE72E",14,Muted)).ToolTip=x.Note;
                         Add(line,Badge(x),1);
                         var text=Add(line,Stack(),2);
                         var name=Add(text,Txt(x.Name,14,Ink,true));name.ToolTip=x.Name;
                         if(n!=3){
                             var desc=Add(text,Pad(Txt(Detail(x),12,x.Kind==Kind.Personal||x.Kind==Kind.Leftover?Amber:Muted),0,4));
-                            desc.ToolTip=Detail(x);
+                            desc.ToolTip=Detail(x);if(n==4 && !x.Selectable){desc.Text=x.Note+"  ·  "+x.Path;desc.ToolTip=desc.Text;}
                         }else{
                             Grid barGrid;var fill=Bar(out barGrid);var barWrap=Add(line,GridOf(-1,53),3);
                             Add(barWrap,barGrid);SetBar(fill,(double)x.Size/Math.Max(1,max),Blue);
@@ -181,7 +195,13 @@ namespace QingZhou
                         else if(x.Kind==Kind.System)action=Link("系统清理",Shell.Cleanup);
                         else if(x.Kind==Kind.Bin)action=Link("查看",Shell.Bin);
                         else if(x.Items!=null)action=Link("查看明细",()=>{FileList(x.Name,x.Items,false);refreshList();});
-                        else action=Link(x.Selectable||n==3?"定位":"仅查看",()=>Shell.Locate(x.Path));
+                        else if(filePage && x.Selectable){
+                            var ops=Add(line,Stack(true),5);ops.HorizontalAlignment=HorizontalAlignment.Right;
+                            Add(ops,Link("定位",()=>Shell.Locate(x.Path)));
+                            Add(ops,Link("删除",()=>Review(new List<Entry>{x}),Red)).IsEnabled=!busy;
+                            continue;
+                        }
+                        else {action=Link("定位",()=>Shell.Locate(x.Path));action.ToolTip=x.Note;}
                         Add(line,action,5).HorizontalAlignment=HorizontalAlignment.Right;
                         if(n==3||n==5)action.IsEnabled=!busy;
                     }
@@ -199,13 +219,14 @@ namespace QingZhou
         static string When(Entry e){
             return new DateTime(e.Stamp,DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-dd HH:mm");
         }
-        bool FileList(string title,List<Entry> list,bool confirm){
+        bool FileList(string title,List<Entry> list,bool confirm,string destination=null){
             var win=Dialog(title,860,665);
             var panel=Pad(GridOf(-1),22,16,22,18);Heights(panel,0,0,-1,0);win.Content=panel;
             bool cacheOnly=list.All(f=>f.Kind==Kind.Cache);
             var main=Add(panel,Stack());
             Add(main,Pad(Txt(title,20,Ink,true),0,0,0,12));
-            if(confirm)Add(main,Note(cacheOnly?"仅永久删除下列缓存，不进入回收站。请退出相关应用。此操作不可撤销。":"以下文件将请求移入 Windows 回收站，清空后才能释放空间。如果系统提示永久删除，请取消。"));
+            if(destination!=null)Add(main,Note("将移动到 "+destination+" 。如有同名文件则跳过，不会覆盖。"));
+            else if(confirm)Add(main,Note(cacheOnly?"仅永久删除下列缓存，不进入回收站。请退出相关应用。此操作不可撤销。":"以下文件将请求移入 Windows 回收站，清空后才能释放空间。如果系统提示永久删除，请取消。"));
             else if(!cacheOnly)Add(main,Note("请先备份重要文件。聊天记录中的附件或图片可能无法再次下载，移走文件后可能无法在应用内打开。"));
             var search=Add(panel,Pad(GridOf(-1,0),0,0,0,10),0,1);
             var field=Search(search,"搜索文件名或路径");
@@ -215,7 +236,7 @@ namespace QingZhou
             var bottom=Add(panel,Pad(GridOf(-1,0,0),0,14),0,3);
             var sum=Add(bottom,Txt("",14,Ink,true));
             Action calc=()=>{
-                var selected=list.Where(f=>f.Selected).ToList();
+                var selected=confirm?list:list.Where(f=>f.Selected).ToList();
                 sum.Text="已选 "+selected.Count.ToString("N0")+" / "+list.Count.ToString("N0")+" 个文件   ·   "+Size(selected.Sum(e=>e.Size));
             };
             int start=0;const int count=60;Action draw=null;
@@ -243,7 +264,7 @@ namespace QingZhou
             field.TextChanged+=(s,e)=>{start=0;draw();};
             if(!confirm && cacheOnly)Add(search,Link("选中匹配缓存",()=>{foreach(var item in list.Where(f=>Match(f,field.Text)))item.Selected=true;draw();}),1);
             if(confirm)Add(bottom,Pad(Btn("取消",()=>win.DialogResult=false),0,0,10),1).IsCancel=true;
-            var ok=Add(bottom,Btn(confirm?(cacheOnly?"永久清理缓存":"移入回收站"):"完成",()=>win.DialogResult=true,true,null,39),2);
+            var ok=Add(bottom,Btn(destination!=null?"确认移动":confirm?(cacheOnly?"永久清理缓存":"移入回收站"):"完成",()=>win.DialogResult=true,true,null,39),2);
             if(cacheOnly&&confirm)ok.Background=B(Red);
             draw();return win.ShowDialog()==true;
         }
@@ -251,9 +272,10 @@ namespace QingZhou
             if(busy||selected.Count==0)return;
             bool permanent=selected.All(e=>e.Kind==Kind.Cache);
             if(!FileList("核对待处理文件",selected,true))return;
+            if(selected.Any(e=>!e.Selectable))return;
             var handle=new WindowInteropHelper(this).Handle;
             Work<Outcome>("正在处理选中的文件",true,(token,post)=>Shell.Remove(selected,permanent,handle,post),outcome=>{
-                results.Clear();
+                AfterFiles(selected);
                 string msg=(permanent?"已清理 ":"已从原位置移走 ")+outcome.Done.ToString("N0")+" 个文件，共 "+Size(outcome.Bytes)+"。";
                 msg+="\n跳过 "+outcome.Skipped+" 个文件（占用、已变化、权限不足或取消）。";
                 if(!permanent)msg+="\n回收站中的文件仍占用空间。请在核对后自行清空回收站。";
