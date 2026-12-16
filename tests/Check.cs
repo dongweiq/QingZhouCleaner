@@ -138,6 +138,23 @@ namespace QingZhou
         static Button FindButton(DependencyObject scope,string label){
             return Find<Button>(scope).First(b=>Find<TextBlock>(b).Any(t=>t.Text==label));
         }
+        static void IntroLayouts(Desk w){
+            double originalWidth=w.Width;
+            foreach(int width in new[]{1170,960}){
+                w.Width=width;
+                foreach(int n in new[]{1,2,5,6}){
+                    // Render the initial card before Navigate can start loading the software list.
+                    w.page=n;w.Navigation();w.Render();w.UpdateLayout();
+                    var icon=Find<TextBlock>(w.body).First(t=>t.Text==icons[n]);
+                    var desc=Find<TextBlock>(w.body).Single(t=>t.Text==intros[n]);
+                    double iconRight=icon.TranslatePoint(new Point(icon.ActualWidth,0),w.body).X;
+                    int maxLines=width==960?2:1;
+                    Assert(desc.TranslatePoint(new Point(),w.body).X>iconRight && desc.ActualHeight<=maxLines*desc.LineHeight+2,
+                        "intro layout "+titles[n]+" at "+width);
+                }
+            }
+            w.Width=originalWidth;
+        }
         static void Examples(Desk w){
             var root=@"C:\示例资料";
             w.largeRoot=root;
@@ -207,6 +224,7 @@ namespace QingZhou
             for(int i=0;i<3;i++){Thread.Sleep(180);w.Tick();}
             Assert(w.stats.Cpu>=0 && w.stats.Ram>0 && Scan.Drives().Any(),"live stats and drives");
             Snapshot(w,"dashboard");
+            IntroLayouts(w);
             w.Navigate(1);Snapshot(w,"start");
             w.diskRoot=Directory.GetParent(Scan.Base).FullName;
             w.Navigate(3);w.StartScan();

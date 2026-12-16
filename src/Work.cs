@@ -201,7 +201,7 @@ namespace QingZhou
                 var intro=Stack();Add(root,Pad(Card(intro,26),0,0,0,16));
                 var row=Add(intro,GridOf(68,-1,0));
                 Add(row,Chip(icons[page],Blue,Pale,50));
-                var copy=Add(row,Pad(Stack(),0,0,20));
+                var copy=Add(row,Pad(Stack(),0,0,20),1);
                 Add(copy,Txt(page==1?"查找可清理的系统文件":page==2?"管理办公与聊天数据":page==5?"已安装的软件":"查找卸载后留下的文件",19,Ink,true));
                 Add(copy,Pad(Wrap(intros[page]),0,7));
                 var go=Add(row,Btn(page==5?"读取列表":page==6?"检查残留":"开始扫描",StartScan,true,"\uE721",41),2);go.IsEnabled=!busy;
@@ -212,7 +212,7 @@ namespace QingZhou
                     Info(root,"\uE72C","Windows 更新","检查更新下载目录和传递优化缓存的占用");
                 }
                 if(page==2){
-                    Add(root,Note("仅列出超过 "+Store.Days+" 天的文件。聊天数据库和备份不参与专清，附件需逐个选择。更改过保存位置时，可在清理设置中添加。"));
+                    Add(root,Note("仅列出超过 "+Store.Days+" 天的文件。跳过聊天数据库和备份，附件需逐个勾选。可在清理设置中添加数据目录。"));
                     Info(root,"\uE8F2","微信","新版与经典版微信的缓存、日志、文档、图片和视频");
                     Info(root,"\uE715","飞书","桌面端页面缓存、日志和接收文件");
                     Info(root,"\uE716","企业微信","应用缓存、运行日志与接收文件");
