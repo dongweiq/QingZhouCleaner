@@ -1,5 +1,7 @@
 # 青舟清理 2 · QingZhou Cleaner
 
+**[下载 v2.0.1 Windows x64 便携版（ZIP）](https://github.com/dongweiq/QingZhouCleaner/releases/download/v2.0.1/QingZhouCleaner-2.0.1-win-x64.zip)** · [查看所有版本](https://github.com/dongweiq/QingZhouCleaner/releases)
+
 面向 Windows 10 / 11 x64 的中文磁盘清理工具。用 C#、WPF 和 .NET Framework 4.8 构建，单个 EXE 即可运行。按当前用户权限启动，无需常驻服务。扫描、比对和清理均在本地进行。
 
 **第一次使用**　解压发行包，双击 **青舟清理 2.exe**。点击首页「查找大文件」，默认检查系统盘中至少 100 MB 的文件，跳过系统和应用目录。取消该选项可查看受保护目录中的占用。可以通过左栏改选磁盘、文件夹或大小门槛。只运行扫描不会删除文件。

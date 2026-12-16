@@ -8,7 +8,7 @@ using System.Reflection;
 [assembly:AssemblyTitle("青舟清理 2")]
 [assembly:AssemblyProduct("青舟清理 2")]
 [assembly:AssemblyDescription("Windows 空间分析和文件清理工具")]
-[assembly:AssemblyVersion("2.0.0.0")]
+[assembly:AssemblyVersion("2.0.1.0")]
 namespace QingZhou
 {
     internal partial class Desk
@@ -44,7 +44,7 @@ namespace QingZhou
             }
             Add(root,Note("所有扫描均在本机进行。普通缓存可永久清理，个人文件与疑似残留请求移入回收站。程序不会自动清空回收站，也不会强制关闭其他程序。"));
             var about=Add(root,Pad(GridOf(-1,0),0,3));
-            Add(about,Txt("青舟清理 2    2.0.0    ·    Windows x64",13,Muted));
+            Add(about,Txt("青舟清理 2    "+typeof(Desk).Assembly.GetName().Version.ToString(3)+"    ·    Windows x64",13,Muted));
             Add(about,Link("打开回收站",Shell.Bin,Blue,"\uE8A7"),1);
         }
         void History(StackPanel root){
